@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>PA表 & セッティング図メーカー</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: sans-serif; }
+    body { background: #18181b; color: #fff; display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+    header, .bar { background: #27272a; padding: 6px 8px; display: flex; gap: 6px; overflow-x: auto; border-bottom: 1px solid #3f3f46; flex-shrink: 0; }
+    .bar { background: #202024; }
+    button { background: #3f3f46; color: #fff; border: 1px solid #52525b; padding: 7px 10px; border-radius: 6px; font-size: 12px; white-space: nowrap; flex-shrink: 0; }
+    button.blue { background: #3b82f6; border-color: #3b82f6; font-weight: bold; }
+    button.green { background: #10b981; border-color: #10b981; font-weight: bold; }
+    button.red { background: #ef4444; border-color: #ef4444; }
+    button.active { background: #f59e0b; color: #000; font-weight: bold; }
+    input[type="file"] { display: none; }
+    .main { flex: 1; overflow: auto; background: #121214; display: flex; padding: 12px; }
+    canvas { background: #fff; margin: auto; box-shadow: 0 4px 20px rgba(0,0,0,0.6); touch-action: none; }
+    footer { background: #27272a; padding: 6px 8px; display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #3f3f46; flex-shrink: 0; gap: 6px; }
+    @media print {
+      header, .bar, footer { display: none !important; }
+      body, .main { background: #fff; padding: 0; overflow: visible; height: auto; }
+      canvas { box-shadow: none; width: 100% !important; height: auto !important; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <button class="blue" onclick="document.getElementById('imgIn').click()">🖼 背景画像読込</button>
+  <input type="file" id="imgIn" accept="image/*">
+  <button onclick="saveJSON()">💾 保存</button>
+  <button onclick="document.getElementById('jsonIn').click()">📂 読込</button>
+  <input type="file" id="jsonIn" accept=".json">
+  <button class="green" onclick="window.print()">📤 PDF/印刷保存</button>
+  <button onclick="savePNG()">📷 画像保存</button>
+</header>
+
+<div class="bar">
+  <button class="blue" onclick="addText()">＋文字</button>
+  <button id="penBtn" onclick="togglePen()">✏️ペン</button>
+  <button onclick="addStamp('Vo','#ef4444')">🎤Vo</button>
+  <button onclick="addStamp('Gt1','#3b82f6')">🎸Gt1</button>
+  <button onclick="addStamp('Gt2','#06b6d4')">🎸Gt2</button>
+  <button onclick="addStamp('Ba','#8b5cf6')">🎸Ba</button>
+  <button onclick="addStamp('Dr','#f59e0b')">🥁Dr</button>
+  <button onclick="addStamp('Key','#10b981')">🎹Key</button>
+  <button onclick="addStamp('Amp','#4b5563')">🔊Amp</button>
+  <button onclick="addStamp('Mon','#64748b')">🔈返し</button>
+  <button onclick="addStamp('DI','#0f766e')">📦DI</button>
+  <button class="red" onclick="delSelected()">🗑削除</button>
+</div>
+
+<div class="main">
+  <canvas id="c" width="794" height="1123"></canvas>
+</div>
+
+<footer>
+  <div style="display:flex;gap:4px;">
+    <button onclick="moveSel(0,-4)">↑</button>
+    <button onclick="moveSel(0,4)">↓</button>
+    <button onclick="moveSel(-4,0)">←</button>
+    <button onclick="moveSel(4,0)">→</button>
+  </div>
+  <div style="display:flex;gap:4px;">
+    <button onclick="resizeSel(-2)">文字小</button>
+    <button onclick="resizeSel(2)">文字大</button>
+    <button onclick="editSelText()">✏️文字変更</button>
+  </div>
+</footer>
+
+<script>
+const c = document.getElementById('c'), ctx = c.getContext('2d');
+let bgImg = null, bgData = null, items = [], paths = [], selIdx = -1, penMode = false, dragging = false, curPath = null, offX = 0, offY = 0;
+
+function draw() {
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, c.width, c.height);
+  if (bgImg) ctx.drawImage(bgImg, 0, 0, c.width, c.height);
+  ctx.lineWidth = 3; ctx.strokeStyle = '#ef4444'; ctx.lineCap = 'round';
+  paths.forEach(p => { if (p.length < 2) return; ctx.beginPath(); ctx.moveTo(p[0].x, p[0].y); p.forEach(pt => ctx.lineTo(pt.x, pt.y)); ctx.stroke(); });
+  items.forEach((it, i) => {
+    ctx.font = `bold ${it.size || 18}px sans-serif`;
+    if (it.type === 'stamp') {
+      ctx.fillStyle = it.color; ctx.fillRect(it.x - 28, it.y - 16, 56, 32);
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(it.text, it.x, it.y);
+    } else {
+      const lines = it.text.split('\n');
+      ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      lines.forEach((ln, li) => {
+        const w = ctx.measureText(ln).width;
+        ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fillRect(it.x - 2, it.y + li * (it.size + 4) - 2, w + 4, it.size + 4);
+        ctx.fillStyle = it.color || '#000'; ctx.fillText(ln, it.x, it.y + li * (it.size + 4));
+      });
+    }
+    if (i === selIdx) { ctx.strokeStyle = '#3b82f6'; ctx.lineWidth = 2; ctx.strokeRect(it.x - 32, it.y - 20, 64, 40); }
+  });
+}
+
+function getPos(e) {
+  const r = c.getBoundingClientRect(), t = e.touches ? e.touches[0] : e;
+  return { x: (t.clientX - r.left) * (c.width / r.width), y: (t.clientY - r.top) * (c.height / r.height) };
+}
+
+c.addEventListener('pointerdown', e => {
+  const p = getPos(e);
+  if (penMode) { dragging = true; curPath = [p]; paths.push(curPath); draw(); return; }
+  selIdx = -1;
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (Math.abs(p.x - items[i].x) < 60 && Math.abs(p.y - items[i].y) < 35) { selIdx = i; dragging = true; offX = p.x - items[i].x; offY = p.y - items[i].y; break; }
+  }
+  draw();
+});
+c.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  const p = getPos(e);
+  if (penMode && curPath) { curPath.push(p); draw(); }
+  else if (selIdx >= 0) { items[selIdx].x = p.x - offX; items[selIdx].y = p.y - offY; draw(); }
+});
+window.addEventListener('pointerup', () => { dragging = false; curPath = null; });
+
+function addText() { const t = prompt('入力する文字（改行は \\n ）:', '1ch Vo'); if (t) { items.push({ type: 'text', text: t.replace(/\\n/g, '\n'), x: 200, y: 200, size: 18, color: '#000' }); selIdx = items.length - 1; draw(); } }
+function editSelText() { if (selIdx >= 0) { const t = prompt('文字を修正:', items[selIdx].text); if (t !== null) { items[selIdx].text = t; draw(); } } }
+function addStamp(text, color) { items.push({ type: 'stamp', text, color, x: 350, y: 300, size: 16 }); selIdx = items.length - 1; draw(); }
+function togglePen() { penMode = !penMode; document.getElementById('penBtn').classList.toggle('active', penMode); }
+function moveSel(dx, dy) { if (selIdx >= 0) { items[selIdx].x += dx; items[selIdx].y += dy; draw(); } }
+function resizeSel(d) { if (selIdx >= 0) { items[selIdx].size = Math.max(10, (items[selIdx].size || 18) + d); draw(); } }
+function delSelected() { if (selIdx >= 0) { items.splice(selIdx, 1); selIdx = -1; draw(); } else if (paths.length) { paths.pop(); draw(); } }
+
+document.getElementById('imgIn').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = ev => { bgData = ev.target.result; bgImg = new Image(); bgImg.onload = () => { c.height = Math.round(bgImg.height * (c.width / bgImg.width)); draw(); }; bgImg.src = bgData; };
+  r.readAsDataURL(f);
+};
+function saveJSON() {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({ bgData, items, paths, w: c.width, h: c.height })], { type: 'application/json' }));
+  a.download = 'pa_data.json'; a.click();
+}
+document.getElementById('jsonIn').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = ev => {
+    const d = JSON.parse(ev.target.result);
+    items = d.items || []; paths = d.paths || []; c.width = d.w || 794; c.height = d.h || 1123;
+    if (d.bgData) { bgData = d.bgData; bgImg = new Image(); bgImg.onload = draw; bgImg.src = bgData; } else { bgImg = null; draw(); }
+  };
+  r.readAsText(f);
+};
+function savePNG() { selIdx = -1; draw(); const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = 'pa_sheet.png'; a.click(); }
+draw();
+</script>
+</body>
+</html>
