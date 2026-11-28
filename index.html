@@ -99,5 +99,171 @@
 
 <script src="app1.js?v=3"></script>
 <script src="app2.js?v=3"></script>
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>PA表 & セッティング図メーカー</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cloudflare.com"></script>
+  <script src="https://cloudflare.com"></script>
+  <script src="https://cloudflare.com"></script>
+</head>
+<body>
+
+<div id="loading">処理中...</div>
+
+<div id="textModal">
+  <div class="modal-box">
+    <div class="modal-title">文字の入力・編集（改行可）</div>
+    <textarea id="modalTextInput" placeholder="例：1ch Vo (SM58)"></textarea>
+    <div class="modal-actions">
+      <button onclick="closeTextModal()">キャンセル</button>
+      <button class="primary" onclick="applyTextModal()">決定</button>
+    </div>
+  </div>
+</div>
+
+<header>
+    <label class="file-btn primary">📄 PDF/画像読込<input type="file" id="bgLoader" accept=".pdf,application/pdf,image/*"></label>
+  <button onclick="createBlankPage()">＋白紙</button>
+  <button onclick="saveProjectJSON()">💾 保存</button>
+  <label class="file-btn">📂 読込<input type="file" id="jsonLoader" accept=".json"></label>
+  <button class="success" onclick="exportPDF()">📤 PDF出力</button>
+  <button onclick="exportPNG()">🖼 画像保存</button>
+</header>
+
+<div class="toolbar">
+  <button class="primary" onclick="openNewTextModal()">＋ 文字</button>
+  <button id="editTextBtn" onclick="openEditTextModal()" style="display:none;">✏️ 編集</button>
+  <button id="drawBtn" onclick="toggleDraw()">✏️ ペン</button>
+  <div class="divider"></div>
+  <button onclick="addStamp('Vo', '#ef4444')">🎤 Vo</button>
+  <button onclick="addStamp('Gt1', '#3b82f6')">🎸 Gt1</button>
+  <button onclick="addStamp('Gt2', '#06b6d4')">🎸 Gt2</button>
+  <button onclick="addStamp('Ba', '#8b5cf6')">🎸 Ba</button>
+  <button onclick="addStamp('Dr', '#f59e0b')">🥁 Dr</button>
+  <button onclick="addStamp('Key', '#10b981')">🎹 Key</button>
+  <div class="divider"></div>
+  <button onclick="addStamp('Amp', '#4b5563')">🔊 Amp</button>
+  <button onclick="addStamp('Mon', '#64748b')">🔈 返し</button>
+  <button onclick="addStamp('DI', '#0f766e')">📦 DI</button>
+  <button onclick="addStamp('Mic', '#374151')">🎙 Mic</button>
+  <div class="divider"></div>
+  <button class="danger" onclick="deleteSelected()">🗑 削除</button>
+</div>
+
+<div class="workspace" id="workspace">
+  <div class="canvas-scroll-center">
+    <canvas id="c"></canvas>
+  </div>
+</div>
+
+<footer>
+  <div class="footer-row">
+    <div class="prop-controls">
+      <button onclick="prevPage()">◀ 前</button>
+      <span id="pageIndicator">1 / 1</span>
+      <button onclick="nextPage()">次 ▶</button>
+    </div>
+    <div class="prop-controls">
+      <button onclick="fitZoomToScreen()">全体表示</button>
+      <button onclick="zoomCanvas(-0.15)">－</button>
+      <span id="zoomIndicator">100%</span>
+      <button onclick="zoomCanvas(0.15)">＋</button>
+    </div>
+  </div>
+  <div class="footer-row">
+    <div class="prop-controls">
+      <span>色</span><input type="color" id="colorPicker" value="#000000" onchange="changeColor(this.value)">
+      <span>サイズ</span>
+      <select id="fontSizeSelect" onchange="changeFontSize(this.value)">
+        <option value="11">11</option>
+        <option value="13">13</option>
+        <option value="16" selected>16</option>
+        <option value="20">20</option>
+        <option value="26">26</option>
+        <option value="34">34</option>
+      </select>
+    </div>
+    <div class="d-pad">
+      <button onclick="nudge(0, -3)">↑</button>
+      <button onclick="nudge(0, 3)">↓</button>
+      <button onclick="nudge(-3, 0)">←</button>
+      <button onclick="nudge(3, 0)">→</button>
+    </div>
+  </div>
+</footer>
+
+<script src="app1.js"></script>
+<script src="app2.js"></script>
+<script>
+// 起動チェック
+window.addEventListener('DOMContentLoaded', () => {
+  if (typeof fabric === 'undefined') alert('エラー: Fabric.jsが読み込めていません');
+  if (typeof pdfjsLib === 'undefined') alert('エラー: PDF.jsが読み込めていません');
+});
+
+// 直接PDF/画像読み込み処理
+document.getElementById('bgLoader').onchange = async function(e) {
+  const file = e.target.files.item(0);
+  if (!file) {
+    alert('ファイルが選択されませんでした');
+    return;
+  }
+  alert('ファイル選択成功: ' + file.name);
+  showLoading('ファイル解析中: ' + file.name);
+
+  try {
+    const isPdf = file.type.includes('pdf') || file.name.toLowerCase().endsWith('.pdf');
+    if (isPdf) {
+      const arrayBuffer = await file.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      const newPages = [];
+      for (let i = 1; i <= pdf.numPages; i++) {
+        showLoading(`PDF変換中 (${i} / ${pdf.numPages})...`);
+        const page = await pdf.getPage(i);
+        const viewport = page.getViewport({ scale: 1.8 });
+        const tc = document.createElement('canvas');
+        tc.width = viewport.width;
+        tc.height = viewport.height;
+        await page.render({ canvasContext: tc.getContext('2d'), viewport: viewport }).promise;
+        newPages.push({
+          width: 800,
+          height: Math.round(viewport.height * (800 / viewport.width)),
+          bgDataUrl: tc.toDataURL('image/jpeg', 0.85),
+          fabricJson: null
+        });
+      }
+      pages = newPages;
+      loadPage(0, true);
+      saveCurrentPageState();
+    } else {
+      const reader = new FileReader();
+      reader.onload = (f) => {
+        const img = new Image();
+        img.onload = () => {
+          pages = [{
+            width: 800,
+            height: Math.round(img.height * (800 / img.width)),
+            bgDataUrl: f.target.result,
+            fabricJson: null
+          }];
+          loadPage(0, true);
+          saveCurrentPageState();
+        };
+        img.src = f.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+  } catch (err) {
+    alert('変換エラー: ' + err.message);
+  } finally {
+    hideLoading();
+    e.target.value = '';
+  }
+};
+</script>
 </body>
 </html>
