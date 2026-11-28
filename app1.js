@@ -1,5 +1,5 @@
 if (typeof pdfjsLib !== 'undefined') {
-  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cloudflare.com';
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://jsdelivr.net';
 }
 
 fabric.Object.prototype.set({
